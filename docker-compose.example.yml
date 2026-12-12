@@ -1,0 +1,35 @@
+# Example: one container per Ghost site. Copy to docker-compose.yml and put
+# the keys in a .env file next to it (chmod 600), never in this file.
+#
+#   SITE_A_GHOST_ADMIN_API_KEY=<id>:<secret>
+#   SITE_B_GHOST_ADMIN_API_KEY=<id>:<secret>
+#
+# Ports are bound to 127.0.0.1 only: put an authenticating HTTPS reverse
+# proxy in front (docs/remote-deployment.md). Do not publish 8000 directly.
+
+x-ghost-mcp: &ghost-mcp
+  build: .
+  image: ghost-mcp:local
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 512m
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  site-a:
+    <<: *ghost-mcp
+    environment:
+      GHOST_API_URL: https://site-a.example.com
+      GHOST_ADMIN_API_KEY: ${SITE_A_GHOST_ADMIN_API_KEY:?set in .env}
+    ports: ["127.0.0.1:8611:8000"]
+
+  site-b:
+    <<: *ghost-mcp
+    environment:
+      GHOST_API_URL: https://site-b.example.com
+      GHOST_ADMIN_API_KEY: ${SITE_B_GHOST_ADMIN_API_KEY:?set in .env}
+    ports: ["127.0.0.1:8612:8000"]

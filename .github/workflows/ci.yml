@@ -40,6 +40,45 @@ jobs:
       - name: Deny-list guard test
         run: node scripts/check-denied-tools.mjs
 
+  docker:
+    name: Docker image smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # The image build itself runs the deny-list guard test.
+      - name: Build image
+        run: docker build -t ghost-mcp:ci .
+
+      # Starts the container with a syntactically valid fake key (tools/list
+      # never calls Ghost), then checks the health endpoint and that the tool
+      # list is served over Streamable HTTP without any denied tool.
+      - name: Smoke test over HTTP
+        run: |
+          docker run -d --name ghost-mcp -p 127.0.0.1:8000:8000 \
+            -e GHOST_API_URL=https://example.invalid \
+            -e GHOST_ADMIN_API_KEY=0123456789abcdef01234567:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef \
+            ghost-mcp:ci
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/healthz && break; sleep 1; done
+          H=(-H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream')
+          SID=$(curl -s -D - -o /dev/null "${H[@]}" http://127.0.0.1:8000/mcp \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            | awk 'tolower($1)=="mcp-session-id:"{print $2}' | tr -d '\r')
+          test -n "$SID"
+          curl -s -o /dev/null "${H[@]}" -H "Mcp-Session-Id: $SID" http://127.0.0.1:8000/mcp \
+            -d '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+          TOOLS=$(curl -s "${H[@]}" -H "Mcp-Session-Id: $SID" http://127.0.0.1:8000/mcp \
+            -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | grep -o '"name":"[a-z_]*"' | cut -d'"' -f4)
+          echo "$TOOLS"
+          echo "$TOOLS" | grep -qx posts_draft_add
+          if echo "$TOOLS" | grep -Eq '_delete$|^webhooks_|^invites_|^themes_|^settings_'; then
+            echo "denied tool exposed over HTTP"; exit 1
+          fi
+
+      - name: Container logs
+        if: always()
+        run: docker logs ghost-mcp || true
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-latest

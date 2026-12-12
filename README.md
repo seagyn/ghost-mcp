@@ -96,6 +96,16 @@ and a key passed inside a shell command string is visible to `ps` for every
 process on the machine. Fetch it in a launcher script instead, so it reaches the
 server through the environment and never through a command line.
 
+### Remote (HTTP) deployment
+
+To reach the server from a hosted agent or another remote MCP client, run it
+in Docker behind supergateway, which serves MCP over Streamable HTTP, and put
+an authenticating HTTPS proxy in front. The `Dockerfile` and
+`docker-compose.example.yml` do the first part;
+[docs/remote-deployment.md](docs/remote-deployment.md) covers the whole setup,
+including bearer-token auth with nginx. The container has no authentication
+of its own, so never publish its port directly.
+
 ## Tests
 
 ```
